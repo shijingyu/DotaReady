@@ -1,16 +1,20 @@
 # DotaReady · Dota 2 自动接受
 
+**简体中文** | [English](README.en.md)
+
 在 Dota 2 匹配时按 **F10** 开启监控。工具在前台游戏画面中识别下方的简体中文“接受”按钮，连续确认后模拟一次回车。再按 **F10** 停止。
 
 **[下载 Windows x64 单文件 EXE](https://github.com/shijingyu/DotaReady/releases/latest/download/DotaReady.exe)** · [查看版本记录和 SHA-256 校验值](https://github.com/shijingyu/DotaReady/releases/latest)
 
 支持 Windows 10 / 11 x64。下载后直接运行 `DotaReady.exe`，无需安装 Go、图片库或其他运行时。识别模板和程序图标已内嵌。
 
-已在 Windows 版 Dota 2 实际匹配中验证：出现中文“接受”按钮后，工具能自动按回车接受比赛。
+**界面语言和游戏语言相互独立。** 工具界面可切换简体中文和 English。游戏内目前仅识别简体中文“接受”按钮，已在 Windows 版 Dota 2 的实际匹配中验证。不支持英文游戏中的 “ACCEPT” 按钮。
 
 ## 程序主界面
 
 ![DotaReady 主界面：监控已停止，默认全局快捷键为 F10](docs/main-window.png)
+
+在 **界面语言 / Language** 下拉框中选择 **简体中文** 或 **English**，无需重启。切换语言不会改变监控状态和快捷键。首次启动时，中文 Windows 默认显示简体中文，其他系统语言默认显示英文；之后优先使用上次选择的语言。
 
 ## 使用
 
@@ -29,7 +33,7 @@
 - 仅在前台进程名称为 `dota2.exe` 时截取可见画面。图片查看器、浏览器中的示例不会触发。游戏若最小化、被遮挡、独占全屏、启用某些 HDR 或色彩滤镜，画面可能无法正确识别。
 - 如果显示已发送回车但游戏没有接受，请检查手动按 Enter 是否有效。若提示发送失败，请检查游戏和工具的权限级别，优先让两者均以普通用户身份运行。
 - 这是图像识别，不读取游戏状态。其他相同外观的按钮也可能触发；语言、字体或 UI 更新可能导致漏识别。首次使用请留意弹窗，必要时手动接受。请遵守游戏和平台有关自动化的规则。
-- 不联网、不保存截图、不读取游戏内存、不向游戏进程注入代码。首次改动快捷键后，只在 `%APPDATA%\DotaReady\hotkey.txt` 保存选项编号。删除此设置可恢复默认值。
+- 不联网、不保存截图、不读取游戏内存、不向游戏进程注入代码。修改设置后，快捷键和语言分别保存在 `%APPDATA%\DotaReady\` 下的 `hotkey.txt` 和 `language.txt` 中，升级时保留原有快捷键。退出程序后删除对应文件即可恢复默认设置。
 
 ## 从源码构建
 
@@ -41,7 +45,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags="-s -w -H=windowsgui" -o DotaReady.exe .
 ```
 
-`detect.go` 从 `accept.png` 中提取白字笔画模板。自动化测试覆盖缩放、亮度变化、负样本、连续命中、焦点切换和重复触发保护。
+`detect.go` 从 `accept.png` 中提取白字笔画模板。自动化测试覆盖缩放、亮度变化、负样本、连续命中、焦点切换、重复触发保护、语言选择和设置保存。
 
 `app_windows_amd64.syso` 是已生成的图标和清单资源，正常编译无需重新生成。若更改图标或清单，可在宿主机执行：
 
