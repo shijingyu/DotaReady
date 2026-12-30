@@ -188,18 +188,18 @@ func (a *app) tick() {
 	if window == 0 {
 		a.gate.interrupt()
 		a.capture.close()
-		a.status("等待游戏", "请将 Dota 2 切换到前台。")
+		a.status(waiting)
 		return
 	}
 	if !a.capture.grab(window) {
 		a.gate.interrupt()
-		a.status("截图失败", "请尝试无边框窗口模式。")
+		a.status(captureFailed)
 		return
 	}
 	score, visible := a.capture.detect()
 	if !visible {
 		a.gate.interrupt()
-		a.status("画面过暗", "如果持续黑屏，请使用无边框窗口模式。")
+		a.status(darkFrame)
 		return
 	}
 	now := time.Now()
@@ -207,21 +207,21 @@ func (a *app) tick() {
 	ready := a.gate.observe(now, window, hit)
 	switch {
 	case !hit:
-		a.status("监控中", "正在查找绿色的“接受”按钮。")
+		a.status(monitoring)
 	case !a.gate.sent.IsZero():
-		a.status("已按回车", "等待弹窗消失，不会重复按键。")
+		a.status(entered)
 	case !ready:
-		a.status("正在确认", "已发现按钮，正在复核画面。")
+		a.status(confirming)
 	case keysBusy():
-		a.status("等待松键", "请松开回车、Ctrl、Alt、Shift 或 Windows 键。")
+		a.status(releaseKeys)
 	case gameWindow() != window:
 		a.gate.interrupt()
 	case !enter():
 		a.stop()
-		a.status("发送失败", "已停止，请检查游戏与工具的权限是否一致。")
+		a.status(sendFailed)
 	default:
 		a.gate.sent = now
-		a.last = now.Format("15:04:05") + "   已发送回车"
-		a.status("已按回车", "等待弹窗消失，不会重复按键。")
+		a.last = now.Format("15:04:05")
+		a.status(entered)
 	}
 }

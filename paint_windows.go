@@ -4,7 +4,7 @@ package main
 
 import "unsafe"
 
-const clientW, clientH = 436, 350
+const clientW, clientH = 436, 404
 
 var (
 	beginPaint    = user.NewProc("BeginPaint")
@@ -78,26 +78,34 @@ func (a *app) paint(hwnd uintptr) {
 	c := canvas(dc)
 	c.shape(0, 0, clientW, clientH, 0, 0xf4f7f9)
 	c.shape(20, 18, 396, 118, 15, 0x142d37)
-	c.label(40, 31, 210, 21, 0, a.fonts[2], 0x87e3ce, "DOTA 2   /   自动接受")
-	status, dot := "未开启", uintptr(0xb7c5cb)
+	l := a.lang
+	c.label(40, 31, 278, 21, 0, a.fonts[2], 0x87e3ce, header[l])
+	status, dot := offLabel[l], uintptr(0xb7c5cb)
 	if a.running {
-		status, dot = "已开启", 0x5de6bc
+		status, dot = onLabel[l], 0x5de6bc
 	}
-	c.shape(333, 37, 9, 9, -1, dot)
+	dotX := 333
+	if l == english {
+		dotX = 355
+	}
+	c.shape(dotX, 37, 9, 9, -1, dot)
 	c.label(348, 30, 48, 22, 2, a.fonts[0], dot, status)
-	c.label(39, 55, 357, 38, 0, a.fonts[3], 0xffffff, a.state)
-	c.label(40, 96, 361, 23, 0, a.fonts[0], 0xc6d7dc, a.detail)
-	c.label(26, 155, 202, 32, 0, a.fonts[1], 0x192f39, "全局快捷键")
+	state, detail := l.statusText(a.state, keyName(a.key))
+	c.label(39, 55, 357, 38, 0, a.fonts[3], 0xffffff, state)
+	c.label(40, 96, 361, 23, 0, a.fonts[0], 0xc6d7dc, detail)
+	c.label(26, 155, 202, 32, 0, a.fonts[1], 0x192f39, hotkeyLabel[l])
 	c.shape(26, 198, 384, 1, 0, 0xdce4e8)
-	c.label(26, 206, 166, 33, 0, a.fonts[1], 0x192f39, "上次操作")
-	c.label(174, 206, 236, 33, 2, a.fonts[1], 0x506673, a.last)
-	c.label(8, 312, 420, 28, 1, a.fonts[0], 0x536874, "仅在 Dota 2 位于前台时识别，可最小化本工具。")
+	c.label(26, 209, 202, 32, 0, a.fonts[1], 0x192f39, languageLabel[l])
+	c.shape(26, 252, 384, 1, 0, 0xdce4e8)
+	c.label(26, 260, 166, 33, 0, a.fonts[1], 0x192f39, lastLabel[l])
+	c.label(174, 260, 236, 33, 2, a.fonts[1], 0x506673, l.lastText(a.last))
+	c.label(8, 366, 420, 28, 1, a.fonts[0], 0x536874, footer[l])
 }
 
 func (a *app) paintButton(item *drawItem) {
-	color, text := uintptr(0x007663), "开始监控"
+	color, text := uintptr(0x007663), a.lang.buttonText(a.running)
 	if a.running {
-		color, text = 0xa13934, "停止监控"
+		color = 0xa13934
 	}
 	if item.state&1 != 0 {
 		color = 0x243f49

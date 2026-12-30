@@ -4,7 +4,6 @@ package main
 
 import (
 	"os"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"syscall"
@@ -12,7 +11,7 @@ import (
 )
 
 const (
-	title       = "Dota 2 自动接受"
+	languageID  = 104
 	comboID     = 101
 	buttonID    = 102
 	timerID     = 103
@@ -48,6 +47,7 @@ var (
 	unregisterKey    = user.NewProc("UnregisterHotKey")
 	systemParams     = user.NewProc("SystemParametersInfoW")
 	getDPI           = user.NewProc("GetDpiForSystem")
+	getUILanguage    = kernel.NewProc("GetUserDefaultUILanguage")
 )
 
 type windowClass struct {
@@ -72,25 +72,28 @@ type app struct {
 	instance, hwnd, combo, button uintptr
 	key                           int
 	running                       bool
-	state, detail, last           string
+	langCombo                     uintptr
+	lang                          language
+	state                         statusID
+	last                          string
 	fonts                         [5]uintptr
 	capture                       capture
 	gate                          gate
 }
 
-var ui = app{key: -1, state: "已停止", last: "尚未发送"}
+var ui = app{key: -1}
 var dpi = 96
 
 func px(n int) int32     { return int32((n*dpi + 48) / 96) }
 func u(s string) *uint16 { p, _ := syscall.UTF16PtrFromString(s); return p }
 
 func alert(text string) {
-	messageBox.Call(ui.hwnd, uintptr(unsafe.Pointer(u(text))), uintptr(unsafe.Pointer(u(title))), 0x30)
+	messageBox.Call(ui.hwnd, uintptr(unsafe.Pointer(u(text))), uintptr(unsafe.Pointer(u(appTitle[ui.lang]))), 0x30)
 }
 
 func keyName(i int) string {
 	if i < 0 {
-		return "未绑定"
+		return ""
 	}
 	k := "F" + strconv.Itoa(i%11+1)
 	if i >= 11 {
@@ -99,16 +102,8 @@ func keyName(i int) string {
 	return k
 }
 
-func configPath() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(dir, "DotaReady", "hotkey.txt")
-}
-
 func readKey() int {
-	b, err := os.ReadFile(configPath())
+	b, err := os.ReadFile(configPath("hotkey.txt"))
 	if err != nil {
 		return defaultKey
 	}
@@ -133,9 +128,9 @@ func (a *app) bind(i int, save bool) {
 	if ok == 0 {
 		sendMessage.Call(a.combo, 0x14e, uintptr(a.key), 0)
 		if a.key < 0 {
-			a.status("未绑定快捷键", "请选择其他按键，或直接使用下方按钮。")
+			a.status(unbound)
 		}
-		alert(keyName(i) + " 注册失败，可能已被占用。请选择其他快捷键。")
+		alert(keyName(i) + hotkeyConflict[a.lang])
 		return
 	}
 	if a.key >= 0 {
@@ -144,30 +139,37 @@ func (a *app) bind(i int, save bool) {
 	a.key = i
 	sendMessage.Call(a.combo, 0x14e, uintptr(i), 0)
 	if !a.running {
-		a.idle()
+		a.state = idle
+		a.refresh()
 	}
-	if save {
-		path := configPath()
-		if path == "" || os.MkdirAll(filepath.Dir(path), 0700) != nil || os.WriteFile(path, []byte(strconv.Itoa(i)), 0600) != nil {
-			alert("快捷键已生效，但无法保存。下次打开时请重新设置。")
-		}
+	if save && !saveSetting("hotkey.txt", strconv.Itoa(i)) {
+		alert(hotkeyNotSaved[a.lang])
 	}
 }
 
-func (a *app) status(state, detail string) {
-	if a.state == state && a.detail == detail {
-		return
+func (a *app) status(state statusID) {
+	if a.state != state {
+		a.state = state
+		a.refresh()
 	}
-	a.state, a.detail = state, detail
-	setText.Call(a.hwnd, uintptr(unsafe.Pointer(u(title+"  ·  "+state))))
+}
+
+func (a *app) refresh() {
+	caption := appTitle[a.lang] + "  ·  " + messages[a.state].title[a.lang]
+	setText.Call(a.hwnd, uintptr(unsafe.Pointer(u(caption))))
+	setText.Call(a.button, uintptr(unsafe.Pointer(u(a.lang.buttonText(a.running)))))
+	invalidate.Call(a.button, 0, 0)
 	invalidate.Call(a.hwnd, 0, 0)
 }
 
-func (a *app) idle() {
-	if a.key < 0 {
-		a.status("已停止", "点击下方按钮开始监控。")
-	} else {
-		a.status("已停止", "按 "+keyName(a.key)+" 或点击下方按钮开始监控。")
+func (a *app) switchLanguage(l language) {
+	if l < 0 || l >= languageCount || l == a.lang {
+		return
+	}
+	a.lang = l
+	a.refresh()
+	if !saveSetting("language.txt", languageCodes[l]) {
+		alert(languageNotSaved[l])
 	}
 }
 
@@ -176,9 +178,7 @@ func (a *app) stop() {
 	a.running = false
 	a.capture.close()
 	a.gate.interrupt()
-	a.idle()
-	setText.Call(a.button, uintptr(unsafe.Pointer(u("开始监控"))))
-	invalidate.Call(a.button, 0, 0)
+	a.status(idle)
 }
 
 func (a *app) toggle() {
@@ -188,13 +188,11 @@ func (a *app) toggle() {
 	}
 	ok, _, _ := setTimer.Call(a.hwnd, timerID, 250, 0)
 	if ok == 0 {
-		alert("无法启动监控计时器，请重新打开工具。")
+		alert(timerError[a.lang])
 		return
 	}
 	a.running = true
-	a.status("监控已开启", "正在检查前台游戏窗口。")
-	setText.Call(a.button, uintptr(unsafe.Pointer(u("停止监控"))))
-	invalidate.Call(a.button, 0, 0)
+	a.status(starting)
 	a.tick()
 }
 
@@ -215,6 +213,9 @@ func wndProc(h, msg, w, l uintptr) uintptr {
 		case w&0xffff == comboID && w>>16 == 1:
 			i, _, _ := sendMessage.Call(ui.combo, 0x147, 0, 0)
 			ui.bind(int(i), true)
+		case w&0xffff == languageID && w>>16 == 1:
+			i, _, _ := sendMessage.Call(ui.langCombo, 0x147, 0, 0)
+			ui.switchLanguage(language(i))
 		}
 	case 0x0014:
 		return 1 // WM_ERASEBKGND
@@ -256,7 +257,7 @@ func (a *app) create() bool {
 	var work rect
 	systemParams.Call(0x30, 0, uintptr(unsafe.Pointer(&work)), 0)
 	x, y := max(work.left, (work.left+work.right-w)/2), max(work.top, (work.top+work.bottom-h)/2)
-	a.hwnd, _, _ = createWindow.Call(0, uintptr(unsafe.Pointer(class.name)), uintptr(unsafe.Pointer(u(title))), windowStyle,
+	a.hwnd, _, _ = createWindow.Call(0, uintptr(unsafe.Pointer(class.name)), uintptr(unsafe.Pointer(u(appTitle[a.lang]))), windowStyle,
 		uintptr(x), uintptr(y), uintptr(w), uintptr(h), 0, 0, a.instance, 0)
 	if a.hwnd == 0 {
 		return false
@@ -269,14 +270,20 @@ func (a *app) create() bool {
 		return hwnd
 	}
 	a.combo = control("COMBOBOX", "", 0x00200003, comboID, 237, 156, 174, 340)
-	a.button = control("BUTTON", "开始监控", 0xb, buttonID, 20, 252, 396, 52)
-	if a.combo == 0 || a.button == 0 {
+	a.langCombo = control("COMBOBOX", "", 0x00200003, languageID, 237, 210, 174, 120)
+	a.button = control("BUTTON", startLabel[a.lang], 0xb, buttonID, 20, 306, 396, 52)
+	if a.combo == 0 || a.langCombo == 0 || a.button == 0 {
 		return false
 	}
 	for i := range keyCount {
 		sendMessage.Call(a.combo, 0x143, 0, uintptr(unsafe.Pointer(u(keyName(i)))))
 	}
 	sendMessage.Call(a.combo, 0x153, ^uintptr(0), uintptr(px(26)))
+	for _, name := range languageNames {
+		sendMessage.Call(a.langCombo, 0x143, 0, uintptr(unsafe.Pointer(u(name))))
+	}
+	sendMessage.Call(a.langCombo, 0x153, ^uintptr(0), uintptr(px(26)))
+	sendMessage.Call(a.langCombo, 0x14e, uintptr(a.lang), 0)
 	a.bind(readKey(), false)
 	showWindow.Call(a.hwnd, 5)
 	updateWindow.Call(a.hwnd)
@@ -285,9 +292,12 @@ func (a *app) create() bool {
 
 func main() {
 	runtime.LockOSThread()
+	langID, _, _ := getUILanguage.Call()
+	saved, _ := os.ReadFile(configPath("language.txt"))
+	ui.lang = preferredLanguage(string(saved), uint16(langID))
 	mutex, _, err := createMutex.Call(0, 0, uintptr(unsafe.Pointer(u(`Local\DotaReady_SingleInstance_v1`))))
 	if mutex == 0 || err == syscall.ERROR_ALREADY_EXISTS {
-		alert("工具已在运行或无法创建实例，请检查任务栏。")
+		alert(instanceError[ui.lang])
 		return
 	}
 	defer syscall.CloseHandle(syscall.Handle(mutex))
@@ -297,7 +307,7 @@ func main() {
 		}
 	}
 	if !ui.create() {
-		alert("初始化窗口失败。请使用 Windows 10 / 11 64 位系统。")
+		alert(windowError[ui.lang])
 		return
 	}
 	var m message
